@@ -17,6 +17,7 @@ button{width:100%;padding:18px;font-size:18px;border:0;border-radius:12px;backgr
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js")}
 const GROQ="https://api.groq.com/openai/v1/chat/completions";
 const LOCAL="http://localhost:8081/v1/chat/completions";
+const BRIDGE="http://localhost:8082";
 let key=localStorage.getItem("k");
 if(!key){key=prompt("Paste your Groq API key");localStorage.setItem("k",key)}
 const chat=document.getElementById("chat");
@@ -27,9 +28,6 @@ Mistake: (what was wrong, simple words; if none say Perfect!)
 New word: (one word with simple meaning)
 Then ask one short question. Keep it short.`}];
 function add(c,t){const d=document.createElement("div");d.className=c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}
-const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-const rec=new SR();rec.lang="en-IN";
-rec.onerror=e=>add("ai","Mic error: "+e.error);
 async function post(url,headers,model){
  const msgs=[hist[0],...hist.slice(-8)];
  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify({model,messages:msgs,max_tokens:300})});
@@ -43,8 +41,7 @@ async function ask(){
  }
  return "(offline) "+await post(LOCAL,{},"local");
 }
-rec.onresult=async e=>{
- const t=e.results[0][0].transcript;
+async function handle(t){
  add("me","You: "+t);hist.push({role:"user",content:t});
  const w=add("ai","Thinking...");
  try{
@@ -53,6 +50,22 @@ rec.onresult=async e=>{
   hist.push({role:"assistant",content:a});add("ai",a);
   speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/[*#]/g,"")));
  }catch(err){w.textContent="Error: "+err}
+}
+async function listenLocal(){
+ const w=add("ai","Listening (offline)...");
+ try{
+  const r=await fetch(BRIDGE+"/listen");
+  const d=await r.json();
+  w.remove();
+  if(d.text)handle(d.text);else add("ai","Didn't hear anything");
+ }catch(e){w.textContent="Offline listener not running. Start bridge.py in Termux."}
+}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec=new SR();rec.lang="en-IN";
+rec.onresult=e=>handle(e.results[0][0].transcript);
+rec.onerror=e=>{
+ if(e.error==="network")listenLocal();
+ else if(e.error!=="aborted")add("ai","Mic error: "+e.error);
 };
-document.getElementById("mic").onclick=()=>rec.start();
-</script></body></html> 
+document.getElementById("mic").onclick=()=>{navigator.onLine?rec.start():listenLocal()};
+</script></body></html>
