@@ -15,31 +15,44 @@ button{width:100%;padding:18px;font-size:18px;border:0;border-radius:12px;backgr
 <button id="mic">🎤 Tap and speak</button>
 <script>
 if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js")}
-const URL="https://api.groq.com/openai/v1/chat/completions";
+const GROQ="https://api.groq.com/openai/v1/chat/completions";
+const LOCAL="http://localhost:8081/v1/chat/completions";
 let key=localStorage.getItem("k");
 if(!key){key=prompt("Paste your Groq API key");localStorage.setItem("k",key)}
 const chat=document.getElementById("chat");
-const hist=[{role:"system",content:`You are my English speaking teacher. The text comes from speech recognition, so IGNORE punctuation and capitalization. Only correct grammar, word choice and natural phrasing.
+const hist=[{role:"system",content:`You are my English speaking teacher. The text comes from speech recognition, so it never has punctuation or capital letters. NEVER mention punctuation, commas, or capitalization. Only correct grammar, word choice and natural phrasing.
 Format:
 Corrected: (corrected sentence)
 Mistake: (what was wrong, simple words; if none say Perfect!)
 New word: (one word with simple meaning)
 Then ask one short question. Keep it short.`}];
-function add(c,t){const d=document.createElement("div");d.className=c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
+function add(c,t){const d=document.createElement("div");d.className=c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 const rec=new SR();rec.lang="en-IN";
 rec.onerror=e=>add("ai","Mic error: "+e.error);
+async function post(url,headers,model){
+ const msgs=[hist[0],...hist.slice(-8)];
+ const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify({model,messages:msgs,max_tokens:300})});
+ const d=await r.json();
+ if(!d.choices)throw new Error(JSON.stringify(d));
+ return d.choices[0].message.content;
+}
+async function ask(){
+ if(navigator.onLine){
+  try{return await post(GROQ,{Authorization:"Bearer "+key},"openai/gpt-oss-120b")}catch(e){}
+ }
+ return "(offline) "+await post(LOCAL,{},"local");
+}
 rec.onresult=async e=>{
  const t=e.results[0][0].transcript;
  add("me","You: "+t);hist.push({role:"user",content:t});
+ const w=add("ai","Thinking...");
  try{
-  const r=await fetch(URL,{method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-120b",messages:hist})});
-  const d=await r.json();
-  if(!d.choices){add("ai","Error: "+JSON.stringify(d));return}
-  const a=d.choices[0].message.content;
+  const a=await ask();
+  w.remove();
   hist.push({role:"assistant",content:a});add("ai",a);
   speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/[*#]/g,"")));
- }catch(err){add("ai","Network error: "+err)}
+ }catch(err){w.textContent="Error: "+err}
 };
 document.getElementById("mic").onclick=()=>rec.start();
 </script></body></html>
