@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.json">
+<title>English Teacher</title>
+<style>
+body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:12px}
+#chat{height:75vh;overflow:auto;white-space:pre-wrap}
+.me{color:#7fd;margin:8px 0}.ai{color:#fd7;margin-bottom:14px}
+button{width:100%;padding:18px;font-size:18px;border:0;border-radius:12px;background:#2a7;color:#fff}
+</style></head><body>
+<div id="chat"></div>
+<button id="mic">🎤 Tap and speak</button>
+<script>
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js")}
+const URL="https://api.groq.com/openai/v1/chat/completions";
+let key=localStorage.getItem("k");
+if(!key){key=prompt("Paste your Groq API key");localStorage.setItem("k",key)}
+const chat=document.getElementById("chat");
+const hist=[{role:"system",content:`You are my English speaking teacher. The text comes from speech recognition, so IGNORE punctuation and capitalization. Only correct grammar, word choice and natural phrasing.
+Format:
+Corrected: (corrected sentence)
+Mistake: (what was wrong, simple words; if none say Perfect!)
+New word: (one word with simple meaning)
+Then ask one short question. Keep it short.`}];
+function add(c,t){const d=document.createElement("div");d.className=c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight}
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const rec=new SR();rec.lang="en-IN";
+rec.onerror=e=>add("ai","Mic error: "+e.error);
+rec.onresult=async e=>{
+ const t=e.results[0][0].transcript;
+ add("me","You: "+t);hist.push({role:"user",content:t});
+ try{
+  const r=await fetch(URL,{method:"POST",headers:{"Authorization":"Bearer "+key,"Content-Type":"application/json"},body:JSON.stringify({model:"openai/gpt-oss-120b",messages:hist})});
+  const d=await r.json();
+  if(!d.choices){add("ai","Error: "+JSON.stringify(d));return}
+  const a=d.choices[0].message.content;
+  hist.push({role:"assistant",content:a});add("ai",a);
+  speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/[*#]/g,"")));
+ }catch(err){add("ai","Network error: "+err)}
+};
+document.getElementById("mic").onclick=()=>rec.start();
+</script></body></html>
