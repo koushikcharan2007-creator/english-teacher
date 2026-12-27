@@ -7,10 +7,12 @@
 <title>English Teacher</title>
 <style>
 body{font-family:sans-serif;background:#111;color:#eee;margin:0;padding:12px}
-#chat{height:75vh;overflow:auto;white-space:pre-wrap}
+select{width:100%;padding:12px;font-size:16px;background:#222;color:#eee;border:1px solid #444;border-radius:10px;margin-bottom:8px}
+#chat{height:68vh;overflow:auto;white-space:pre-wrap}
 .me{color:#7fd;margin:8px 0}.ai{color:#fd7;margin-bottom:14px}
 button{width:100%;padding:18px;font-size:18px;border:0;border-radius:12px;background:#2a7;color:#fff}
 </style></head><body>
+<select id="topic"></select>
 <div id="chat"></div>
 <button id="mic">🎤 Tap and speak</button>
 <script>
@@ -21,15 +23,34 @@ const BRIDGE="http://localhost:8082";
 let key=localStorage.getItem("k");
 if(!key){key=prompt("Paste your Groq API key");localStorage.setItem("k",key)}
 const chat=document.getElementById("chat");
-const hist=[{role:"system",content:`You are my English speaking teacher. The text comes from speech recognition, so it never has punctuation or capital letters. NEVER mention punctuation, commas, or capitalization. Only correct grammar, word choice and natural phrasing.
-Format:
+const sel=document.getElementById("topic");
+const TOPICS={
+"Free talk":"Have a friendly everyday conversation about any topic the student likes.",
+"Job interview":"You are an interviewer for an entry-level job. Ask one interview question at a time.",
+"Shopping":"You are a shopkeeper. The student is a customer. Talk about buying things and prices.",
+"College life":"You are a friendly classmate. Talk about classes, exams, projects and college life.",
+"Restaurant":"You are a waiter. The student is a customer ordering food.",
+"Travel":"You are a railway or airport staff member. Help the student with tickets and travel questions.",
+"Doctor visit":"You are a doctor. The student is a patient describing a minor problem.",
+"Making friends":"You are a new person the student just met. Make small talk and get to know each other."
+};
+const names=Object.keys(TOPICS);
+names.forEach(n=>sel.add(new Option(n,n)));
+sel.value=names[(new Date().getDay()%7)+1];
+let hist=[];
+function sys(){return {role:"system",content:`You are my English speaking teacher and role-play partner. Scenario: ${TOPICS[sel.value]}
+The text comes from speech recognition, so it never has punctuation or capital letters. NEVER mention punctuation, commas, or capitalization. Only correct grammar, word choice and natural phrasing.
+After each of my messages reply in this format:
 Corrected: (corrected sentence)
 Mistake: (what was wrong, simple words; if none say Perfect!)
 New word: (one word with simple meaning)
-Then ask one short question. Keep it short.`}];
+Then continue the role-play with ONE short line or question, in character.
+When I ask you to start, skip the correction and say only your opening line.
+Keep everything short.`}}
 function add(c,t){const d=document.createElement("div");d.className=c;d.textContent=t;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d}
+function speak(a){speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/\(offline\)\s*/,"").replace(/[*#]/g,"")))}
 async function post(url,headers,model){
- const msgs=[hist[0],...hist.slice(-8)];
+ const msgs=[hist[0],...hist.slice(1).slice(-8)];
  const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:JSON.stringify({model,messages:msgs,max_tokens:300})});
  const d=await r.json();
  if(!d.choices)throw new Error(JSON.stringify(d));
@@ -41,15 +62,19 @@ async function ask(){
  }
  return "(offline) "+await post(LOCAL,{},"local");
 }
-async function handle(t){
- add("me","You: "+t);hist.push({role:"user",content:t});
+async function reply(){
  const w=add("ai","Thinking...");
  try{
   const a=await ask();
   w.remove();
-  hist.push({role:"assistant",content:a});add("ai",a);
-  speechSynthesis.speak(new SpeechSynthesisUtterance(a.replace(/[*#]/g,"")));
+  hist.push({role:"assistant",content:a});add("ai",a);speak(a);
  }catch(err){w.textContent="Error: "+err}
+}
+function reset(){hist=[sys()];chat.innerHTML="";add("ai","Topic: "+sel.value)}
+function start(){hist.push({role:"user",content:"Start now with your opening line."});reply()}
+async function handle(t){
+ add("me","You: "+t);hist.push({role:"user",content:t});
+ reply();
 }
 async function listenLocal(){
  const w=add("ai","Listening (offline)...");
@@ -67,5 +92,8 @@ rec.onerror=e=>{
  if(e.error==="network")listenLocal();
  else if(e.error!=="aborted")add("ai","Mic error: "+e.error);
 };
+sel.onchange=()=>{reset();start()};
 document.getElementById("mic").onclick=()=>{navigator.onLine?rec.start():listenLocal()};
+reset();
+if(navigator.onLine)start();
 </script></body></html>
